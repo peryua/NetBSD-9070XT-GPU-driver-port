@@ -1,0 +1,15 @@
+# GENERIC but without hd audio i load that as modules and with the
+# amdgpu port from openbsd 8.0 drm instead of netbsd own drm drivers
+include "arch/amd64/conf/GENERIC"
+no hdafg* at hdaudiobus?
+no hdaudio* at pci?
+no i915drmkms* at pci?
+no intelfb* at intelfbbus?
+no radeon* at pci?
+no radeondrmkmsfb* at radeonfbbus?
+no nouveau* at pci?
+no nouveaufb* at nouveaufbbus?
+no options DRM_LEGACY	# would pull netbsd drm2 aka drmums back in
+amdgpu*		at pci? dev ? function ?
+dri*		at amdgpu?
+amdgpufb*	at amdgpufbbus?
