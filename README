@@ -61,5 +61,5 @@ no suspend resume
 only the 9070 xt firmware path is tested the ryzen igpu is left to genfb
 
 license
-the code keeps the licenses in the files mostly mit from linux and openbsd
-the netbsd glue is under the same terms
+the netbsd glue is bsd 2 clause see LICENSE
+every other file keeps the license at its top mostly mit
