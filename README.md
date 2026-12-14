@@ -1,3 +1,4 @@
+<pre>
 netbsd 9070xt gpu driver port
 
 amdgpu driver for the amd radeon rx 9070 xt on netbsd 11.1
@@ -63,3 +64,8 @@ only the 9070 xt firmware path is tested the ryzen igpu is left to genfb
 license
 the netbsd glue is bsd 2 clause see LICENSE
 every other file keeps the license at its top mostly mit
+</pre>
+
+<img src="screenshot.png">
+
+screenshot
