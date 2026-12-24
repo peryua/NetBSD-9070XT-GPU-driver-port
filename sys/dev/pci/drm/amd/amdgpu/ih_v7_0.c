@@ -465,8 +465,10 @@ static void ih_v7_0_irq_rearm(struct amdgpu_device *adev,
 		if ((v < ih->ring_size) && (v != ih->rptr))
 			WDOORBELL32(ih->doorbell_index, ih->rptr);
 		else
-			break;
+			return;
 	}
+	dev_warn_ratelimited(adev->dev, "IH doorbell is stuck at 0x%x, not 0x%x\n",
+			     v, ih->rptr);
 }
 
 /**
@@ -485,8 +487,12 @@ static void ih_v7_0_set_rptr(struct amdgpu_device *adev,
 		*ih->rptr_cpu = ih->rptr;
 		WDOORBELL32(ih->doorbell_index, ih->rptr);
 
-		if (amdgpu_sriov_vf(adev))
-			ih_v7_0_irq_rearm(adev, ih);
+		/*
+		 * Linux does this only for virtual functions.  But the write
+		 * does get lost on real hardware too, seen on a Radeon 820M:
+		 * then the GPU waits for it and never interrupts again.
+		 */
+		ih_v7_0_irq_rearm(adev, ih);
 	} else {
 		ih_regs = &ih->ih_regs;
 		WREG32(ih_regs->ih_rb_rptr, ih->rptr);
