@@ -1,0 +1,16 @@
+--- a/sys/arch/x86/x86/cpu.c
++++ b/sys/arch/x86/x86/cpu.c
+@@ -995,6 +995,13 @@
+ 		}
+ 	}
+ 
++	/*
++	 * cpu_attach() runs on the boot CPU, so its pat_init() doesn't
++	 * reach this one.  With the default PAT, write-combining mappings
++	 * are write-through here: reads come from the cache.
++	 */
++	pat_init(ci);
++
+ 	/* Because the text may have been patched in x86_patch(). */
+ 	wbinvd();
+ 	x86_flush();

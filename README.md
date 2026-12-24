@@ -36,6 +36,9 @@ run build.sh -U -m amd64 tools for that
 4 in /usr/src/sys/conf/majors add  
 &nbsp;&nbsp;device-major drm char 180 drmbase | drmkms | dri  
 
+4b apply the kernel patch in netbsd/patches  
+&nbsp;&nbsp;cd /usr/src && patch -p1 < /path/to/this/repo/netbsd/patches/cpu-pat.diff  
+
 5 copy netbsd/RX9070 to /usr/src/sys/arch/amd64/conf/RX9070  
 
 6 build the kernel ctf has to be off ctfmerge segfaults on the amdgpu objects  
