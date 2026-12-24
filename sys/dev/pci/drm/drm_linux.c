@@ -187,9 +187,13 @@ prepare_to_wait(wait_queue_head_t *wqh, wait_queue_entry_t *wqe, int state)
 	mtx_enter(&wqh->lock);
 	if (list_empty(&wqe->entry))
 		__add_wait_queue(wqh, wqe);
-	mtx_leave(&wqh->lock);
-
+	/*
+	 * Under the lock, as in Linux.  A wakeup between the two steps would
+	 * take us off the queue without waking us, and if it was not for our
+	 * condition nobody would find us again.
+	 */
 	set_current_state(state);
+	mtx_leave(&wqh->lock);
 }
 
 void
