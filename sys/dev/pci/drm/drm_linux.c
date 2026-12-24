@@ -1114,6 +1114,7 @@ __xa_alloc_cyclic(struct xarray *xa, u32 *id, void *entry,
 	struct xarray_entry *xid;
 	uint32_t start = xr.start;
 	uint32_t end = xr.end;
+	uint32_t first;
 
 	if (start == 0 && (xa->xa_flags & XA_FLAGS_ALLOC1))
 		start = 1;
@@ -1129,19 +1130,25 @@ __xa_alloc_cyclic(struct xarray *xa, u32 *id, void *entry,
 	if (xid == NULL)
 		return -ENOMEM;
 
-	if (*next < start)
-		xid->id = start;
+	if (*next < start || *next > end)
+		first = start;
 	else
-		xid->id = *next;
+		first = *next;
+	xid->id = first;
 
+	/*
+	 * Skip ids still in use; give up only after trying all of them.
+	 * (Failing on the first one would leave *next there, and so fail
+	 * for as long as that id is held.)
+	 */
 	while (SPLAY_INSERT(xarray_tree, &xa->xa_tree, xid)) {
-		if (xid->id == end) {
+		if (xid->id == end)
 			xid->id = start;
-		} else if (xid->id == *next) {
+		else
+			xid->id++;
+		if (xid->id == first) {
 			pool_put(&xa_pool, xid);
 			return -EBUSY;
-		} else {
-			xid->id++;
 		}
 	}
 	xid->ptr = entry;
