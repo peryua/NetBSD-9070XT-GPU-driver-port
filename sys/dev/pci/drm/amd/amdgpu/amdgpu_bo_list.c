@@ -168,15 +168,19 @@ static void amdgpu_bo_list_destroy(struct amdgpu_fpriv *fpriv, int id)
 int amdgpu_bo_list_get(struct amdgpu_fpriv *fpriv, int id,
 		       struct amdgpu_bo_list **result)
 {
-	rcu_read_lock();
+	/*
+	 * Not only rcu_read_lock() as in Linux: that is empty here, and
+	 * idr_find() rearranges the tree.
+	 */
+	mutex_lock(&fpriv->bo_list_lock);
 	*result = idr_find(&fpriv->bo_list_handles, id);
 
 	if (*result && kref_get_unless_zero(&(*result)->refcount)) {
-		rcu_read_unlock();
+		mutex_unlock(&fpriv->bo_list_lock);
 		return 0;
 	}
 
-	rcu_read_unlock();
+	mutex_unlock(&fpriv->bo_list_lock);
 	*result = NULL;
 	return -ENOENT;
 }

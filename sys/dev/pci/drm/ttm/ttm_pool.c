@@ -404,7 +404,11 @@ static void ttm_pool_type_give(struct ttm_pool_type *pt, struct vm_page *p)
 			clear_highpage(p + i);
 		else
 #endif
+		{
 			pmap_zero_page(VM_PAGE_TO_PHYS(p + i));
+			/* These pages stay write-combining. */
+			nbsd_flush_page(VM_PAGE_TO_PHYS(p + i));
+		}
 	}
 
 	entry = malloc(sizeof(struct ttm_pool_type_lru), M_DRM, M_WAITOK);

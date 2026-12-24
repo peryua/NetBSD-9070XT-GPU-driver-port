@@ -43,6 +43,7 @@
 #include <drm/drm_util.h>
 #include <drm/ttm/ttm_backup.h>
 #include <drm/ttm/ttm_bo.h>
+#include <asm/set_memory.h>
 #include <drm/ttm/ttm_tt.h>
 
 #include "ttm_module.h"
@@ -546,6 +547,9 @@ static void ttm_kmap_iter_tt_map_local(struct ttm_kmap_iter *iter,
 	iosys_map_set_vaddr(dmap, kmap_local_page_prot(iter_tt->tt->pages[i],
 						       iter_tt->prot));
 #else
+	/* This is the cached direct map, whatever the page's own caching. */
+	if (iter_tt->tt->caching != ttm_cached)
+		nbsd_flush_page(VM_PAGE_TO_PHYS(iter_tt->tt->pages[i]));
 	iosys_map_set_vaddr(dmap, kmap_atomic_prot(iter_tt->tt->pages[i],
 						       iter_tt->prot));
 #endif
@@ -557,6 +561,10 @@ static void ttm_kmap_iter_tt_unmap_local(struct ttm_kmap_iter *iter,
 #ifdef __linux__
 	kunmap_local(map->vaddr);
 #else
+	if (container_of(iter, struct ttm_kmap_iter_tt, base)->tt->caching !=
+	    ttm_cached)
+		nbsd_flush_page(PMAP_DIRECT_UNMAP(
+		    trunc_page((vaddr_t)map->vaddr)));
 	kunmap_atomic(map->vaddr);
 #endif
 }

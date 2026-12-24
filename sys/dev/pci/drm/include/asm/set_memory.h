@@ -29,13 +29,32 @@
 
 #if defined(__amd64__) || defined(__i386__)
 
+/*
+ * NetBSD has no caching attribute per page: TTM maps pages write-combining
+ * through pgprot, and the direct map stays cached.  So whatever was written
+ * through the direct map, such as the zeros of pmap_zero_page(), must leave
+ * the cache before the page is used through the other mapping.  Otherwise
+ * it is written back later, on top of newer data.
+ */
+static inline void
+nbsd_flush_page(paddr_t pa)
+{
+	const char *va = (const char *)PMAP_DIRECT_MAP(trunc_page(pa));
+	size_t i;
+
+	__asm volatile("mfence" ::: "memory");
+	for (i = 0; i < PAGE_SIZE; i += 64)
+		__asm volatile("clflush %0" :: "m" (va[i]));
+	__asm volatile("mfence" ::: "memory");
+}
+
 static inline int
 set_pages_array_wb(struct vm_page **pages, int addrinarray)
 {
 	int i;
 
 	for (i = 0; i < addrinarray; i++)
-		/* netbsd has no per page wc attribute ttm maps wc through pgprot */ (void)pages[i];
+		nbsd_flush_page(VM_PAGE_TO_PHYS(pages[i]));
 
 	return 0;
 }
@@ -46,7 +65,7 @@ set_pages_array_wc(struct vm_page **pages, int addrinarray)
 	int i;
 
 	for (i = 0; i < addrinarray; i++)
-		/* netbsd has no per page wc attribute ttm maps wc through pgprot */ (void)pages[i];
+		nbsd_flush_page(VM_PAGE_TO_PHYS(pages[i]));
 
 	return 0;
 }
@@ -54,8 +73,7 @@ set_pages_array_wc(struct vm_page **pages, int addrinarray)
 static inline int
 set_pages_array_uc(struct vm_page **pages, int addrinarray)
 {
-	/* XXX */
-	return 0;
+	return set_pages_array_wc(pages, addrinarray);
 }
 
 static inline int
@@ -68,7 +86,7 @@ set_pages_wb(struct vm_page *page, int numpages)
 	for (i = 0; i < numpages; i++) {
 		pg = PHYS_TO_VM_PAGE(start + (i * PAGE_SIZE));
 		if (pg != NULL)
-			/* netbsd has no per page wc attribute ttm maps wc through pgprot */ (void)pg;
+			nbsd_flush_page(VM_PAGE_TO_PHYS(pg));
 	}
 
 	return 0;
