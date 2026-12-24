@@ -785,7 +785,25 @@ int idr_cmp(struct idr_entry *, struct idr_entry *);
 SPLAY_PROTOTYPE(idr_tree, idr_entry, entry, idr_cmp);
 
 struct pool idr_pool;
-struct idr_entry *idr_entry_cache;
+
+/*
+ * One spare entry, shared by all idrs.  NetBSD runs the driver without the
+ * kernel lock, so it only changes hands atomically: an entry that two
+ * threads took would end up in two trees and tie a knot in them.
+ */
+static struct idr_entry *volatile idr_entry_cache;
+
+static struct idr_entry *
+idr_entry_get(gfp_t gfp_mask)
+{
+	struct idr_entry *id;
+
+	id = atomic_swap_ptr(&idr_entry_cache, NULL);
+	if (id == NULL)
+		id = pool_get(&idr_pool,
+		    (gfp_mask & GFP_NOWAIT) ? PR_NOWAIT : PR_WAITOK);
+	return id;
+}
 
 void
 idr_init(struct idr *idr)
@@ -809,31 +827,20 @@ void
 idr_preload(unsigned int gfp_mask)
 {
 	int flags = (gfp_mask & GFP_NOWAIT) ? PR_NOWAIT : PR_WAITOK;
+	struct idr_entry *id;
 
-	KASSERT(KERNEL_LOCKED_P());
-
-	if (idr_entry_cache == NULL)
-		idr_entry_cache = pool_get(&idr_pool, flags);
+	if (idr_entry_cache != NULL)
+		return;
+	id = pool_get(&idr_pool, flags);
+	if (id != NULL &&
+	    atomic_cas_ptr(&idr_entry_cache, NULL, id) != NULL)
+		pool_put(&idr_pool, id);
 }
 
 /* [start, end) */
-int
-idr_alloc(struct idr *idr, void *ptr, int start, int end, gfp_t gfp_mask)
+static int
+idr_insert(struct idr *idr, struct idr_entry *id, void *ptr, int start, int end)
 {
-	int flags = (gfp_mask & GFP_NOWAIT) ? PR_NOWAIT : PR_WAITOK;
-	struct idr_entry *id;
-
-	KASSERT(KERNEL_LOCKED_P());
-
-	if (idr_entry_cache) {
-		id = idr_entry_cache;
-		idr_entry_cache = NULL;
-	} else {
-		id = pool_get(&idr_pool, flags);
-		if (id == NULL)
-			return -ENOMEM;
-	}
-
 	if (end <= 0)
 		end = INT_MAX;
 
@@ -851,21 +858,26 @@ idr_alloc(struct idr *idr, void *ptr, int start, int end, gfp_t gfp_mask)
 
 /* [start, end) */
 int
-idr_alloc_cyclic(struct idr *idr, void *ptr, int start, int end, gfp_t gfp_mask)
+idr_alloc(struct idr *idr, void *ptr, int start, int end, gfp_t gfp_mask)
 {
-	int flags = (gfp_mask & GFP_NOWAIT) ? PR_NOWAIT : PR_WAITOK;
 	struct idr_entry *id;
 
-	KASSERT(KERNEL_LOCKED_P());
+	id = idr_entry_get(gfp_mask);
+	if (id == NULL)
+		return -ENOMEM;
 
-	if (idr_entry_cache) {
-		id = idr_entry_cache;
-		idr_entry_cache = NULL;
-	} else {
-		id = pool_get(&idr_pool, flags);
-		if (id == NULL)
-			return -ENOMEM;
-	}
+	return idr_insert(idr, id, ptr, start, end);
+}
+
+/* [start, end) */
+int
+idr_alloc_cyclic(struct idr *idr, void *ptr, int start, int end, gfp_t gfp_mask)
+{
+	struct idr_entry *id;
+
+	id = idr_entry_get(gfp_mask);
+	if (id == NULL)
+		return -ENOMEM;
 
 	if (end <= 0)
 		end = INT_MAX;
@@ -968,6 +980,9 @@ idr_cmp(struct idr_entry *a, struct idr_entry *b)
 
 SPLAY_GENERATE(idr_tree, idr_entry, entry, idr_cmp);
 
+/* Unlike an idr, an ida does its own locking. */
+static struct mutex ida_mtx = MUTEX_INITIALIZER(IPL_TTY);
+
 void
 ida_init(struct ida *ida)
 {
@@ -977,20 +992,24 @@ ida_init(struct ida *ida)
 void
 ida_destroy(struct ida *ida)
 {
-	int s = spltty();
+	mtx_enter(&ida_mtx);
 	idr_destroy(&ida->idr);
-	splx(s);
+	mtx_leave(&ida_mtx);
 }
 
 /* [start, end] */
 int
 ida_alloc_range(struct ida *ida, unsigned int start, unsigned int end, gfp_t gfp)
 {
-	int r, s;
+	struct idr_entry *id;
+	int r;
 
-	s = spltty();
-	r = idr_alloc(&ida->idr, NULL, start, end + 1, gfp);
-	splx(s);
+	id = idr_entry_get(gfp);	/* may sleep */
+	if (id == NULL)
+		return -ENOMEM;
+	mtx_enter(&ida_mtx);
+	r = idr_insert(&ida->idr, id, NULL, start, end + 1);
+	mtx_leave(&ida_mtx);
 
 	return r;
 }
@@ -1010,9 +1029,9 @@ ida_alloc_max(struct ida *ida, unsigned int max, gfp_t gfp)
 void
 ida_free(struct ida *ida, unsigned int id)
 {
-	int s = spltty();
+	mtx_enter(&ida_mtx);
 	idr_remove(&ida->idr, id);
-	splx(s);
+	mtx_leave(&ida_mtx);
 }
 
 int
